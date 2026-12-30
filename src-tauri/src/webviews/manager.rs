@@ -38,7 +38,8 @@ pub fn calculate_quadrants(window_width: f64, window_height: f64) -> [QuadrantBo
     ]
 }
 
-/// Calcula a geometria da Twitch: Drawer aberto (painel lateral de 360px) ou Ghost (1x1 no canto)
+/// Calcula a geometria da Twitch: painel lateral aberto ou, em segundo plano, tamanho normal fora da área visível
+/// (página inteira, com chat e anúncios carregando como numa aba comum)
 pub fn calculate_twitch_bounds(window_width: f64, window_height: f64, is_open: bool) -> QuadrantBounds {
     if is_open {
         let drawer_width = 380.0_f64.min(window_width * 0.4);
@@ -47,10 +48,9 @@ pub fn calculate_twitch_bounds(window_width: f64, window_height: f64, is_open: b
             size: LogicalSize::new(drawer_width, (window_height - HEADER_HEIGHT).max(100.0)),
         }
     } else {
-        // Modo Ghost: 1x1 no canto inferior direito
         QuadrantBounds {
-            position: LogicalPosition::new(window_width - 1.0, window_height - 1.0),
-            size: LogicalSize::new(1.0, 1.0),
+            position: LogicalPosition::new(window_width + 50.0, HEADER_HEIGHT),
+            size: LogicalSize::new(1280.0, 720.0),
         }
     }
 }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-toggle-eco-mode"
+description = "Enables the toggle_eco_mode command without any pre-configured scope."
+commands.allow = ["toggle_eco_mode"]
+
+[[permission]]
+identifier = "deny-toggle-eco-mode"
+description = "Denies the toggle_eco_mode command without any pre-configured scope."
+commands.deny = ["toggle_eco_mode"]

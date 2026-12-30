@@ -1,8 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/tauri-apps/tauri/dev/tooling/cli/schema.json",
-  "productName": "PokeGrid Ultra-Light",
-  "version": "1.0.0",
-  "identifier": "com.pokegrid.ultralight",
+  "productName": "PokeGrid Seguro",
+  "version": "1.1.0",
+  "identifier": "com.pokegrid.seguro",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,14 +13,14 @@
     "windows": [
       {
         "label": "main",
-        "title": "PokeGrid Ultra-Light",
+        "title": "PokeGrid Seguro",
         "width": 1600,
         "height": 950,
         "minWidth": 900,
         "minHeight": 650,
         "resizable": true,
         "fullscreen": false,
-        "additionalBrowserArgs": "--disable-sync --disable-extensions --disable-component-update --disable-background-networking --disable-features=Translate,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess,msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=33554432 --media-cache-size=16777216 --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
+        "additionalBrowserArgs": "--disable-sync --disable-features=Translate,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess,msWebOOUI,msPdfOOUI --disk-cache-size=33554432 --media-cache-size=16777216 --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
       }
     ],
     "security": {
@@ -30,7 +30,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

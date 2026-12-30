@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PokeGrid Ultra-Light</title>
+    <title>PokeGrid Seguro</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
     <header id="control-bar">
       <div class="logo-area">
         <span class="logo-badge">PokeGrid</span>
-        <span class="version-tag">Ultra-Light v2</span>
+        <span class="version-tag">Seguro 1.1</span>
       </div>
 
       <div class="actions-area">
@@ -19,18 +19,18 @@
           <span>Modo Eco</span>
         </button>
 
-        <button id="btn-twitch" class="btn btn-toggle" title="Abrir/Recolher Drawer da Twitch (Ghost Mode ativo)">
+        <button id="btn-twitch" class="btn btn-toggle" title="Mostrar a live ou deixá-la em segundo plano">
           <span class="twitch-icon"></span>
-          <span>Twitch Drops</span>
-          <span id="twitch-status-badge" class="badge-mini">Ghost (160p)</span>
+          <span>Live da Twitch</span>
+          <span id="twitch-status-badge" class="badge-mini">Carregando…</span>
         </button>
 
-        <button id="btn-reload-all" class="btn btn-secondary" title="Recarregar todas as 4 contas com resiliência">
+        <button id="btn-reload-all" class="btn btn-secondary" title="Recarregar as 4 contas">
           <span>Recarregar Tudo</span>
         </button>
 
-        <button id="btn-config" class="btn btn-secondary" title="Gerenciar credenciais criptografadas (DPAPI)">
-          <span>Contas</span>
+        <button id="btn-config" class="btn btn-secondary" title="Escolher canais e ligar ou desligar a coleta">
+          <span>Configurar lives</span>
         </button>
       </div>
     </header>
@@ -41,21 +41,28 @@
       <p class="eco-desc">As 4 contas continuam abertas em segundo plano, sem renderizar. Desligue o Modo Eco para vê-las.</p>
     </main>
 
-    <!-- Modal simples de gerenciamento de credenciais -->
-    <div id="accounts-modal" class="modal hidden">
+    <div id="settings-modal" class="modal hidden">
       <div class="modal-card">
         <div class="modal-header">
-          <h3>Contas (DPAPI)</h3>
-          <button id="btn-close-modal" class="btn-close">&times;</button>
+          <h3>Lives da Twitch</h3>
+          <button id="btn-close-modal" class="btn-close" aria-label="Fechar">&times;</button>
         </div>
         <div class="modal-body">
-          <p class="modal-desc">As credenciais são salvas criptografadas com DPAPI nativo do Windows.</p>
-          <div id="accounts-list">
-            <!-- Gerado via TypeScript -->
-          </div>
+          <label for="channels" class="modal-desc">
+            Canais oficiais que aparecem no bônus de lives do jogo, um por linha. O app abre o primeiro que estiver ao vivo.
+          </label>
+          <textarea id="channels" rows="6" spellcheck="false" placeholder="nome_do_canal ou https://www.twitch.tv/nome_do_canal"></textarea>
+          <label class="check-row">
+            <input type="checkbox" id="auto-collect" />
+            <span>
+              Coletar pontos do canal e drops automaticamente
+              <small>Desligado por padrão. Automatizar cliques pode contrariar os termos da Twitch.</small>
+            </span>
+          </label>
+          <p id="settings-error" class="error" role="alert"></p>
         </div>
         <div class="modal-footer">
-          <button id="btn-save-accounts" class="btn btn-primary">Salvar Criptografado</button>
+          <button id="btn-save-settings" class="btn btn-primary">Salvar</button>
         </div>
       </div>
     </div>

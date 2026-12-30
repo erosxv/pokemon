@@ -207,25 +207,47 @@ body {
   margin-bottom: 12px;
 }
 
-.account-row {
-  display: grid;
-  grid-template-columns: 80px 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
+label.modal-desc {
+  display: block;
 }
 
-.account-row input {
+#channels {
+  width: 100%;
+  resize: vertical;
+  user-select: text;
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   color: #fff;
   padding: 6px 8px;
-  font-size: 12px;
+  font: 12px/1.5 Consolas, monospace;
   border-radius: 4px;
 }
 
-.account-row input:focus {
+#channels:focus {
   outline: none;
   border-color: var(--accent-blue);
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.check-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.error {
+  min-height: 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--accent-red);
 }
 
 .modal-footer {

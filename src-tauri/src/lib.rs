@@ -1,14 +1,13 @@
 pub mod domain;
-pub mod security;
+pub mod settings;
 pub mod webviews;
 
-use domain::iv_math;
-use security::dpapi::{self, Account};
+use settings::Settings;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder},
-    AppHandle, Manager, Runtime, Webview, WebviewUrl, WebviewWindow,
+    AppHandle, Manager, Runtime, Url, Webview, WebviewUrl, WebviewWindow,
 };
 
 static TWITCH_DRAWER_OPEN: AtomicBool = AtomicBool::new(false);
@@ -20,29 +19,57 @@ static ECO_ENABLED: AtomicBool = AtomicBool::new(false);
 // Por isso as webviews do jogo NÃO recebem nenhum script injetado: o app só exibe a interface oficial.
 const MAX_ACCOUNTS: usize = 4;
 const GAME_URL: &str = "https://poke.idleworld.online";
-// Diretório da categoria: o script da Twitch entra sozinho na primeira live listada
-const TWITCH_URL: &str = "https://www.twitch.tv/directory/category/pokemon-community-game";
+// O jogo não tem categoria própria na Twitch. Sem canais configurados, abre a tag do jogo para você escolher;
+// o app nunca entra sozinho num canal fora da sua lista.
+const TWITCH_TAG_URL: &str = "https://www.twitch.tv/directory/all/tags/pokeidleworld";
 
 /// Flags do WebView2 para as webviews filhas (o `additionalBrowserArgs` do tauri.conf.json só vale para a `main`).
 /// Inclui os `--disable-features` padrão do wry, que são descartados quando passamos flags próprias.
 /// `SpareRendererForSitePerProcess` corta o renderer "reserva" em cada uma das 5 árvores de processos do WebView2.
+/// O SmartScreen e a atualização de componentes de segurança ficam LIGADOS (o padrão do wry desliga o SmartScreen).
 /// NÃO usar `--disable-site-isolation-trials`: o captcha do Cloudflare (Turnstile) no login do jogo detecta
 /// o isolamento desligado e retorna "Falha na verificação".
-const BROWSER_ARGS: &str = "--disable-sync --disable-extensions --disable-component-update --disable-background-networking --disable-features=Translate,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=33554432 --media-cache-size=16777216 --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required";
-
-/// Iframes de anúncio da Twitch (Amazon) são recriados sem nunca serem liberados: em ~10 min
-/// o renderer passa de 2 GB e morre com "Out of Memory". Resolver esses hosts para NOTFOUND corta o vazamento.
-const TWITCH_AD_HOST_RULES: &str = "--host-resolver-rules=\"MAP *.amazon-adsystem.com ~NOTFOUND, MAP *.advertising.amazon.dev ~NOTFOUND, MAP edge.ads.twitch.tv ~NOTFOUND, MAP *.scorecardresearch.com ~NOTFOUND\"";
+const BROWSER_ARGS: &str = "--disable-sync --disable-features=Translate,OptimizationHints,MediaRouter,SpareRendererForSitePerProcess,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI --disk-cache-size=33554432 --media-cache-size=16777216 --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --autoplay-policy=no-user-gesture-required";
 
 fn game_labels() -> impl Iterator<Item = String> {
     (1..=MAX_ACCOUNTS).map(|i| format!("conta{}", i))
 }
 
-fn twitch_ghost_script(drawer_open: bool) -> String {
-    format!(
-        "if (window.applyTwitchGhostMode) window.applyTwitchGhostMode({});",
-        !drawer_open
-    )
+fn twitch_url(settings: &Settings) -> String {
+    match settings.channels.first() {
+        Some(channel) => format!("https://www.twitch.tv/{}", channel),
+        None => TWITCH_TAG_URL.to_string(),
+    }
+}
+
+/// Configuração entregue ao script da Twitch, serializada como JSON
+fn twitch_config(settings: &Settings) -> String {
+    serde_json::json!({
+        "channels": settings.channels,
+        "autoCollect": settings.auto_collect,
+        "background": !TWITCH_DRAWER_OPEN.load(Ordering::Relaxed),
+    })
+    .to_string()
+}
+
+fn twitch_apply_script(settings: &Settings) -> String {
+    format!("window.__pgApply && window.__pgApply({});", twitch_config(settings))
+}
+
+fn host_is(url: &Url, domain: &str) -> bool {
+    url.host_str()
+        .is_some_and(|h| h == domain || h.strip_suffix(domain).is_some_and(|p| p.ends_with('.')))
+}
+
+/// A webview da Twitch não sai da Twitch
+fn twitch_navigation_allowed(url: &Url) -> bool {
+    url.scheme() == "https" && host_is(url, "twitch.tv")
+}
+
+/// O jogo só navega por HTTPS (bloqueia http:, file: e esquemas de outros programas).
+/// `about:blank` é usado por popups de login.
+fn game_navigation_allowed(url: &Url) -> bool {
+    url.scheme() == "https" || url.as_str() == "about:blank"
 }
 
 /// Pede ao WebView2 para liberar caches e reduzir RAM (MemoryUsageTargetLevel, indicado para webviews inativas)
@@ -68,12 +95,18 @@ fn set_low_memory(webview: &Webview, low: bool) {
 #[cfg(not(windows))]
 fn set_low_memory(_webview: &Webview, _low: bool) {}
 
-fn accounts_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+fn settings_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let app_dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("Erro ao obter diretório de dados: {}", e))?;
-    Ok(app_dir.join("accounts.enc"))
+    Ok(app_dir.join("settings.json"))
+}
+
+fn load_settings<R: Runtime>(app: &AppHandle<R>) -> Settings {
+    settings_path(app)
+        .map(|p| Settings::load(&p))
+        .unwrap_or_default()
 }
 
 /// Tamanho lógico atual da janela principal
@@ -134,7 +167,7 @@ fn toggle_twitch_drawer(open: bool, app: AppHandle) -> Result<(), String> {
     }
     if let Some(tw_wv) = app.get_webview("twitch") {
         tw_wv
-            .eval(twitch_ghost_script(open))
+            .eval(twitch_apply_script(&load_settings(&app)))
             .map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -153,7 +186,7 @@ fn set_overlay_open(open: bool, app: AppHandle) -> Result<(), String> {
         }
     }
 
-    // Em Ghost (1x1) a Twitch não cobre o modal; escondê-la pausaria o vídeo dos drops
+    // Em segundo plano a Twitch está fora da área visível e não cobre o modal
     if TWITCH_DRAWER_OPEN.load(Ordering::Relaxed) {
         if let Some(tw_wv) = app.get_webview("twitch") {
             let result = if open { tw_wv.hide() } else { tw_wv.show() };
@@ -175,23 +208,26 @@ fn reload_all_accounts(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn get_accounts(app: AppHandle) -> Result<Vec<Account>, String> {
-    dpapi::load_accounts(accounts_path(&app)?)
+fn get_settings(app: AppHandle) -> Settings {
+    load_settings(&app)
 }
 
 #[tauri::command]
-fn save_accounts(accounts: Vec<Account>, app: AppHandle) -> Result<(), String> {
-    let enc_path = accounts_path(&app)?;
-    if let Some(dir) = enc_path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("Erro ao criar pasta de dados: {}", e))?;
+fn save_settings(settings: Settings, app: AppHandle) -> Result<Settings, String> {
+    let settings = settings.normalized()?;
+    let channels_changed = load_settings(&app).channels != settings.channels;
+    settings.save(&settings_path(&app)?)?;
+
+    if let Some(tw_wv) = app.get_webview("twitch") {
+        tw_wv
+            .eval(twitch_apply_script(&settings))
+            .map_err(|e| e.to_string())?;
+        if channels_changed {
+            let url = twitch_url(&settings).parse().map_err(|_| "URL inválida")?;
+            tw_wv.navigate(url).map_err(|e| e.to_string())?;
+        }
     }
-    dpapi::save_accounts(enc_path, &accounts)
-}
-
-#[tauri::command]
-fn calculate_iv(base: u32, target: u32, level: u32, quality: f64, exp: f64) -> Vec<u32> {
-    iv_math::solve_growth_candidates(base, target, level, quality, exp)
+    Ok(settings)
 }
 
 pub fn create_multi_webviews(window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
@@ -217,35 +253,43 @@ pub fn create_multi_webviews(window: &WebviewWindow) -> Result<(), Box<dyn std::
             .data_directory(profile_dir)
             // Sem handler o wry bloqueia todo `window.open`; o login com Google abre um popup que
             // devolve o token via `window.opener`, então o popup padrão do WebView2 precisa ser permitido
-            .on_new_window(|_url, _features| NewWindowResponse::Allow);
+            .on_new_window(|url, _features| {
+                if game_navigation_allowed(&url) {
+                    NewWindowResponse::Allow
+                } else {
+                    NewWindowResponse::Deny
+                }
+            })
+            .on_navigation(game_navigation_allowed);
 
         win.add_child(builder, bounds.position, bounds.size)?;
     }
 
-    // Instancia a 5ª Webview para Twitch (Drops + Ghost Mode)
-    let twitch_url = WebviewUrl::External(TWITCH_URL.parse()?);
+    // Instancia a 5ª Webview para a Twitch
+    let settings = load_settings(win.app_handle());
+    let twitch_start = WebviewUrl::External(twitch_url(&settings).parse()?);
     let twitch_bounds = webviews::manager::calculate_twitch_bounds(
         logical.width,
         logical.height,
         TWITCH_DRAWER_OPEN.load(Ordering::Relaxed),
     );
     let twitch_script = format!(
-        "window.__PG_TWITCH_DIRECTORY = {};\n{}",
-        serde_json::Value::from(TWITCH_URL),
-        webviews::scripts::TWITCH_GHOST_SCRIPT
+        "window.__PG_CONFIG = {};\n{}",
+        twitch_config(&settings),
+        webviews::TWITCH_SCRIPT
     );
 
     let twitch_profile_dir = app_data.join("profiles").join("twitch");
-    let twitch_builder = WebviewBuilder::new("twitch", twitch_url)
+    let twitch_builder = WebviewBuilder::new("twitch", twitch_start)
         .initialization_script(&twitch_script)
-        .additional_browser_args(&format!("{} {}", BROWSER_ARGS, TWITCH_AD_HOST_RULES))
+        .additional_browser_args(BROWSER_ARGS)
         .data_directory(twitch_profile_dir)
+        .on_navigation(twitch_navigation_allowed)
         .on_page_load(|webview, payload| {
-            // Mantém o estado real do drawer mesmo após reloads/navegações
+            // Mantém a configuração atual mesmo após reloads/navegações
             if let PageLoadEvent::Finished = payload.event() {
-                let _ = webview.eval(twitch_ghost_script(
-                    TWITCH_DRAWER_OPEN.load(Ordering::Relaxed),
-                ));
+                let settings = load_settings(webview.app_handle());
+                let _ = webview.eval(twitch_apply_script(&settings));
             }
         });
 
@@ -261,9 +305,8 @@ pub fn run() {
             toggle_twitch_drawer,
             set_overlay_open,
             reload_all_accounts,
-            get_accounts,
-            save_accounts,
-            calculate_iv
+            get_settings,
+            save_settings
         ])
         .setup(|app| {
             let main_window = app
@@ -294,4 +337,28 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("Erro ao executar PokeGrid Ultra-Light");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twitch_nao_sai_da_twitch() {
+        let ok = |u: &str| twitch_navigation_allowed(&u.parse().unwrap());
+        assert!(ok("https://www.twitch.tv/canal"));
+        assert!(ok("https://passport.twitch.tv/x"));
+        assert!(!ok("http://www.twitch.tv/canal"));
+        assert!(!ok("https://eviltwitch.tv/"));
+        assert!(!ok("https://twitch.tv.evil.com/"));
+    }
+
+    #[test]
+    fn jogo_so_https() {
+        let ok = |u: &str| game_navigation_allowed(&u.parse().unwrap());
+        assert!(ok(GAME_URL));
+        assert!(ok("https://accounts.google.com/o/oauth2"));
+        assert!(!ok("file:///C:/Windows"));
+        assert!(!ok("ms-settings:"));
+    }
 }

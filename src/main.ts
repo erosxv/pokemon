@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 
-interface Account {
-  id: number;
-  user: string;
-  pass: string;
+interface Settings {
+  channels: string[];
+  autoCollect: boolean;
 }
 
+let settings: Settings = { channels: [], autoCollect: false };
 let isEcoActive = false;
 let isTwitchDrawerOpen = false;
 
@@ -15,10 +15,12 @@ const btnTwitch = document.getElementById("btn-twitch") as HTMLButtonElement;
 const twitchStatusBadge = document.getElementById("twitch-status-badge") as HTMLSpanElement;
 const btnReloadAll = document.getElementById("btn-reload-all") as HTMLButtonElement;
 const btnConfig = document.getElementById("btn-config") as HTMLButtonElement;
-const accountsModal = document.getElementById("accounts-modal") as HTMLDivElement;
+const settingsModal = document.getElementById("settings-modal") as HTMLDivElement;
 const btnCloseModal = document.getElementById("btn-close-modal") as HTMLButtonElement;
-const accountsList = document.getElementById("accounts-list") as HTMLDivElement;
-const btnSaveAccounts = document.getElementById("btn-save-accounts") as HTMLButtonElement;
+const channelsInput = document.getElementById("channels") as HTMLTextAreaElement;
+const autoCollectInput = document.getElementById("auto-collect") as HTMLInputElement;
+const settingsError = document.getElementById("settings-error") as HTMLParagraphElement;
+const btnSaveSettings = document.getElementById("btn-save-settings") as HTMLButtonElement;
 const ecoPlaceholder = document.getElementById("eco-placeholder") as HTMLElement;
 
 function renderEcoButton() {
@@ -28,7 +30,9 @@ function renderEcoButton() {
 }
 
 function renderTwitchBadge() {
-  twitchStatusBadge.textContent = isTwitchDrawerOpen ? "Visível (160p)" : "Ghost (160p)";
+  const place = isTwitchDrawerOpen ? "Visível" : "2º plano";
+  const collect = settings.autoCollect ? "coleta ligada" : "coleta desligada";
+  twitchStatusBadge.textContent = settings.channels.length ? `${place} · ${collect}` : "Sem canais";
 }
 
 // Eco Mode Toggle
@@ -74,13 +78,15 @@ async function openModal() {
   } catch (err) {
     console.warn("Tauri invoke set_overlay_open error:", err);
   }
-  accountsModal.classList.remove("hidden");
-  await renderAccounts();
+  channelsInput.value = settings.channels.join("\n");
+  autoCollectInput.checked = settings.autoCollect;
+  settingsError.textContent = "";
+  settingsModal.classList.remove("hidden");
+  channelsInput.focus();
 }
 
 async function closeModal() {
-  accountsModal.classList.add("hidden");
-  accountsList.replaceChildren();
+  settingsModal.classList.add("hidden");
   try {
     await invoke("set_overlay_open", { open: false });
   } catch (err) {
@@ -92,63 +98,30 @@ btnConfig?.addEventListener("click", openModal);
 btnCloseModal?.addEventListener("click", closeModal);
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !accountsModal.classList.contains("hidden")) {
+  if (e.key === "Escape" && !settingsModal.classList.contains("hidden")) {
     void closeModal();
   }
 });
 
-function createInput(type: string, id: string, placeholder: string, value: string): HTMLInputElement {
-  const input = document.createElement("input");
-  input.type = type;
-  input.id = id;
-  input.placeholder = placeholder;
-  // Atribuição direta: valores com aspas ou "<" não quebram o markup
-  input.value = value;
-  return input;
-}
-
-async function renderAccounts() {
-  accountsList.replaceChildren();
-  let accounts: Account[] = [];
+btnSaveSettings?.addEventListener("click", async () => {
   try {
-    accounts = await invoke<Account[]>("get_accounts");
-  } catch (err) {
-    console.warn("Could not load accounts:", err);
-  }
-
-  for (let i = 1; i <= 4; i++) {
-    const acc = accounts.find((a) => a.id === i) || { id: i, user: "", pass: "" };
-    const row = document.createElement("div");
-    row.className = "account-row";
-
-    const label = document.createElement("span");
-    label.textContent = `Conta ${i}`;
-
-    row.append(
-      label,
-      createInput("text", `acc-user-${i}`, "Usuário", acc.user),
-      createInput("password", `acc-pass-${i}`, "Senha", acc.pass),
-    );
-    accountsList.appendChild(row);
-  }
-}
-
-btnSaveAccounts?.addEventListener("click", async () => {
-  const accounts: Account[] = [];
-  for (let i = 1; i <= 4; i++) {
-    const userInput = document.getElementById(`acc-user-${i}`) as HTMLInputElement | null;
-    const passInput = document.getElementById(`acc-pass-${i}`) as HTMLInputElement | null;
-    accounts.push({
-      id: i,
-      user: userInput?.value.trim() || "",
-      pass: passInput?.value || "",
+    settings = await invoke<Settings>("save_settings", {
+      settings: { channels: channelsInput.value.split("\n"), autoCollect: autoCollectInput.checked },
     });
-  }
-
-  try {
-    await invoke("save_accounts", { accounts });
+    renderTwitchBadge();
     await closeModal();
   } catch (err) {
-    alert("Erro ao salvar credenciais com DPAPI: " + err);
+    settingsError.textContent = String(err);
   }
 });
+
+async function init() {
+  try {
+    settings = await invoke<Settings>("get_settings");
+  } catch (err) {
+    console.warn("Tauri invoke get_settings error:", err);
+  }
+  renderTwitchBadge();
+}
+
+void init();
